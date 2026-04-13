@@ -1,0 +1,29 @@
+# Example terraform.tfvars - copy to terraform.tfvars and fill in your values
+
+resource_group_name = "my-springboot-rg"
+location             = "eastus"
+app_name             = "my-springboot-app"
+
+# Container configuration
+container_image  = "myacr.azurecr.io/springboot-app:1.0.0"
+container_cpu    = "0.5"
+container_memory = "1Gi"
+app_port         = 8080
+
+# Scaling
+min_replicas = 1
+max_replicas = 3
+
+# PostgreSQL configuration
+postgres_admin_username = "dbadmin"
+postgres_admin_password = "SecurePassword123!@#"
+postgres_sku            = "B_Standard_B1ms"
+postgres_storage_mb     = 32768
+postgres_version        = "14"
+
+# Database
+database_name = "appdb"
+
+# Spring Boot configuration
+hibernate_ddl_auto = "validate"
+spring_profile     = "production"
