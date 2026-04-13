@@ -6,16 +6,29 @@ Quick reference guide for your infrastructure template.
 
 ```
 .
-├── main.tf                    # Core infrastructure resources
-├── variables.tf               # Input variable definitions
-├── outputs.tf                 # Output values and references
-├── provider.tf                # Terraform provider configuration
-├── locals.tf                  # Local values and tagging
-├── terraform.tfvars.example   # Example variables file
-├── README.md                  # Detailed documentation
-├── Makefile                   # Common commands
-├── .gitignore                 # Git ignore patterns
-└── QUICKSTART.md             # This file
+├── main.tf                          # Core infrastructure resources
+├── variables.tf                     # Input variable definitions
+├── outputs.tf                       # Output values and references
+├── provider.tf                      # Terraform provider configuration
+├── locals.tf                        # Local values and tagging
+├── terraform.tfvars.example         # Example variables file
+├── deploy.sh                        # Deployment automation script
+├── build-and-push.sh                # Docker build and push script
+├── Makefile                         # Common commands
+├── README.md                        # Detailed documentation
+├── QUICKSTART.md                    # This file
+├── KEYVAULT.md                      # Key Vault integration guide
+├── .gitignore                       # Git ignore patterns
+└── environments/
+    ├── dev/                         # Development environment
+    │   ├── terraform.dev.tfvars     # Dev configuration
+    │   └── backend.tf               # Dev state backend
+    ├── uat/                         # UAT environment
+    │   ├── terraform.uat.tfvars     # UAT configuration
+    │   └── backend.tf               # UAT state backend
+    └── prod/                        # Production environment
+        ├── terraform.prod.tfvars    # Prod configuration
+        └── backend.tf               # Prod state backend
 ```
 
 ## 🚀 Quick Start (5 minutes)
@@ -25,30 +38,38 @@ Quick reference guide for your infrastructure template.
 - Terraform installed
 - Docker image of Spring Boot app pushed to ACR
 
-### 2. Configure Variables
+### 2. Deploy to Development
+
 ```bash
-cp terraform.tfvars.example terraform.tfvars
-# Edit terraform.tfvars with your values
+# Option A: Using deploy script
+chmod +x deploy.sh
+./deploy.sh dev init
+./deploy.sh dev plan
+./deploy.sh dev apply
 ```
 
-Key variables to set:
-- `container_image`: Your ACR image URL
-- `postgres_admin_password`: Strong password
-- `app_name`: Your application name
-
-### 3. Deploy
+Or using Makefile:
 ```bash
-terraform init
-terraform plan
-terraform apply
+# Option B: Using Makefile
+make env-init ENV=dev
+make env-plan ENV=dev
+make env-apply ENV=dev
 ```
 
-### 4. Access Your Application
+### 3. Access Your Application
 ```bash
-terraform output container_app_url
+make output ENV=dev
+# Look for container_app_url in outputs
 ```
 
-Open the URL in your browser.
+### 4. Deploy to Other Environments
+```bash
+# UAT
+make env-apply ENV=uat
+
+# Production (after thorough testing)
+make env-apply ENV=prod
+```
 
 ## 📊 Infrastructure Components
 
@@ -63,36 +84,41 @@ Open the URL in your browser.
 | Storage Account | File storage | Optional usage |
 | Managed Identity | Secure auth | For Azure services |
 
-## 🔧 Common Tasks
+## 🔧 Common Environment Tasks
 
-### View Logs
+### View Application Logs
 ```bash
-make logs
-# or
-az containerapp logs show -n springboot-app -g my-springboot-rg --tail 100
+make logs ENV=dev       # View dev logs
+make logs ENV=uat       # View UAT logs
+make logs ENV=prod      # View prod logs
+
+# Stream live logs
+make tail ENV=prod
 ```
 
-### Scale Application
-Edit `variables.tf` and modify `min_replicas` or `max_replicas`, then:
+### View Terraform Outputs
 ```bash
-terraform apply
+make output ENV=dev     # List all dev outputs
+make output ENV=prod    # List all prod outputs
+
+# Get specific outputs
+terraform output -var-file="environments/dev/terraform.dev.tfvars" container_app_url
 ```
 
-### Update Application
-Push new Docker image to ACR, update `container_image` in `terraform.tfvars`:
+### Update Application in Specific Environment
 ```bash
-terraform apply
-```
+# Build and push new version
+./build-and-push.sh myacr springboot-app 2.0.0
 
-### Check Database
-```bash
-terraform output postgres_server_fqdn
-# Connect via psql or Azure Portal Data Studio
-```
+# Update and deploy to dev
+# Edit environments/dev/terraform.dev.tfvars
+# Change container_image version
+make env-plan ENV=dev
+make env-apply ENV=dev
 
-### Destroy Everything
-```bash
-terraform destroy
+# After testing in dev, deploy to prod
+make env-plan ENV=prod
+make env-apply ENV=prod
 ```
 
 ## 🔐 Security Best Practices
@@ -122,26 +148,43 @@ terraform destroy
 
 Costs vary by region and usage patterns.
 
-## 🐛 Troubleshooting
+## 🐛 Troubleshooting Environment-Specific Issues
 
 ### Container App won't start
 ```bash
-az containerapp logs show -n springboot-app -g my-springboot-rg
+make logs ENV=dev       # View dev environment logs
 # Check for Java errors, missing environment variables
 ```
 
-### Can't connect to database
-- Verify connection string in Container App env vars
-- Check PostgreSQL firewall rules: `az postgres flexible-server firewall-rule list`
-- Ensure both in same VNet
-
-### Terraform state locked
+### Can't connect to database in an environment
 ```bash
+# Check environment configuration
+cat environments/dev/terraform.dev.tfvars | grep postgres
+
+# Verify connection string in Container App env vars
+make output ENV=dev | grep postgres_server_fqdn
+```
+
+### Terraform state issues
+```bash
+# Check state for specific environment
+make state ENV=dev
+
+# Refresh state for environment
+make refresh ENV=dev
+
+# Unlock state if locked
 terraform force-unlock <LOCK_ID>
 ```
 
-### Out of disk space on PostgreSQL
-Increase `postgres_storage_mb` in variables and re-apply.
+### Environment-specific scaling issues
+```bash
+# For dev: ensure min_replicas=1, max_replicas=1
+make scale-down ENV=dev
+
+# For prod: ensure proper scaling
+make scale-up ENV=prod
+```
 
 ## 📚 Additional Resources
 
@@ -150,14 +193,35 @@ Increase `postgres_storage_mb` in variables and re-apply.
 - [PostgreSQL Flexible Server Guide](https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/)
 - [Azure CLI Reference](https://learn.microsoft.com/en-us/cli/azure/)
 
-## 📝 Next Steps
+## 📝 Quick Start by Environment
 
-1. Update `terraform.tfvars` with your specific values
-2. Run `terraform init` to initialize Terraform
-3. Run `terraform plan` to preview changes
-4. Run `terraform apply` to deploy
-5. Test your application at the provided URL
-6. Monitor via Application Insights and Logs
+### Development Environment
+1. `./deploy.sh dev init` - Initialize dev environment
+2. `./deploy.sh dev plan` - Review changes
+3. `./deploy.sh dev apply` - Deploy to dev
+4. Test your application
+5. View logs: `./deploy.sh dev logs`
+
+### UAT Environment
+1. `./deploy.sh uat init` - Initialize UAT environment
+2. `./deploy.sh uat plan` - Review changes
+3. `./deploy.sh uat apply` - Deploy to UAT
+4. Run UAT tests
+5. Monitor: `make tail ENV=uat`
+
+### Production Environment
+1. Only after successful UAT testing
+2. `./deploy.sh prod init` - Initialize prod
+3. `./deploy.sh prod plan` - Review changes carefully
+4. `./deploy.sh prod apply` - Deploy to production
+5. Monitor: `make logs ENV=prod`
+
+### Destroy Specific Environment
+```bash
+./deploy.sh dev destroy     # Remove dev
+./deploy.sh uat destroy     # Remove UAT
+./deploy.sh prod destroy    # Remove prod (careful!)
+```
 
 ---
 

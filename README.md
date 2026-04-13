@@ -19,6 +19,121 @@ This Terraform template provisions a complete infrastructure for deploying a Spr
 3. **Azure CLI**: Installed and logged in (`az login`)
 4. **Docker Image**: Your Spring Boot application must be containerized and pushed to Azure Container Registry (ACR)
 
+## Multi-Environment Setup
+
+This template supports multiple environments: **dev**, **uat**, and **prod**. Each environment has its own configuration with different resource sizes, scaling policies, and database settings.
+
+### Environment Structure
+
+```
+environments/
+├── dev/
+│   ├── terraform.dev.tfvars      # Dev-specific variables
+│   └── backend.tf                 # Dev state backend config
+├── uat/
+│   ├── terraform.uat.tfvars      # UAT-specific variables
+│   └── backend.tf                 # UAT state backend config
+└── prod/
+    ├── terraform.prod.tfvars     # Prod-specific variables
+    └── backend.tf                 # Prod state backend config
+```
+
+### Environment Specifications
+
+| Component | Dev | UAT | Prod |
+|-----------|-----|-----|------|
+| Container CPU | 0.25 | 0.5 | 1.0 |
+| Container Memory | 512Mi | 1Gi | 2Gi |
+| Min Replicas | 1 | 1 | 2 |
+| Max Replicas | 1 | 2 | 5 |
+| Database SKU | B1ms | B2s | D2s v3 |
+| Storage | 16GB | 32GB | 64GB |
+| Hibernate DDL | create-drop | validate | validate |
+
+### Deploying to Multiple Environments
+
+#### Quick Start Guide
+
+1. **Initialize all environments**
+   ```bash
+   make env-init ENV=dev
+   make env-init ENV=uat
+   make env-init ENV=prod
+   ```
+
+2. **Deploy to each environment**
+   ```bash
+   ./deploy.sh dev apply
+   ./deploy.sh uat apply
+   ./deploy.sh prod apply
+   ```
+
+#### Managing Environments with Makefile
+
+Deploy to a specific environment:
+```bash
+# Initialize
+make env-init ENV=dev|uat|prod
+
+# Plan changes
+make env-plan ENV=dev|uat|prod
+
+# Apply changes
+make env-apply ENV=dev|uat|prod
+
+# Destroy resources
+make env-destroy ENV=dev|uat|prod
+
+# View logs
+make logs ENV=dev|uat|prod
+
+# Stream logs
+make tail ENV=dev|uat|prod
+
+# Get outputs
+make output ENV=dev|uat|prod
+
+# Scale app
+make scale-up ENV=dev|uat|prod
+make scale-down ENV=dev|uat|prod
+```
+
+#### Backend Configuration
+
+Each environment maintains separate Terraform state. Configure remote state in each `environments/[env]/backend.tf`:
+
+```hcl
+terraform {
+  backend "azurerm" {
+    resource_group_name  = "terraform-state-rg"
+    storage_account_name = "terraformstatedev"  # unique per environment
+    container_name       = "tfstate"
+    key                  = "dev.tfstate"
+  }
+}
+```
+
+#### Environment-Specific Considerations
+
+**Development**
+- Use for testing and experimentation
+- Auto-scaling disabled (1 replica)
+- Minimal resources to save costs
+- Hibernate DDL: `create-drop` (schema recreated on restart)
+
+**UAT**
+- Staging environment for quality assurance
+- Limited auto-scaling (1-2 replicas)
+- Medium resources
+- Hibernate DDL: `validate`
+
+**Production**
+- Live environment
+- Aggressive auto-scaling (2-5 replicas)
+- Larger resources for performance
+- High availability recommended
+- Hibernate DDL: `validate`
+
 ## Setup Instructions
 
 ### 1. Prepare Your Spring Boot Application
@@ -39,45 +154,58 @@ az acr login --name myacr
 docker push myacr.azurecr.io/springboot-app:1.0.0
 ```
 
-### 2. Configure Terraform Variables
-
-Copy the example variables file and customize for your environment:
-
+Or use the provided helper script:
 ```bash
-cp terraform.tfvars.example terraform.tfvars
+chmod +x build-and-push.sh
+./build-and-push.sh myacr springboot-app 1.0.0
 ```
 
-Edit `terraform.tfvars` with your specific values:
+### 2. Configure Multi-Environment Variables
+
+Each environment (dev, uat, prod) has its own configuration files in the `environments/` directory:
+
+```bash
+# Update dev environment
+nano environments/dev/terraform.dev.tfvars
+
+# Update UAT environment
+nano environments/uat/terraform.uat.tfvars
+
+# Update prod environment
+nano environments/prod/terraform.prod.tfvars
+```
+
+Key values to update in each file:
 - `container_image`: Your ACR image URI
 - `postgres_admin_username`: PostgreSQL admin username
 - `postgres_admin_password`: Strong password (store securely)
-- Other resources names and configurations
+- `resource_group_name`: Azure resource group name for this environment
 
-### 3. Initialize Terraform
+### 3. Deploy to an Environment
 
+Use the provided deploy script or Makefile:
+
+**Option A: Using deploy script (recommended)**
 ```bash
-terraform init
+chmod +x deploy.sh
+./deploy.sh dev init       # Initialize dev environment
+./deploy.sh dev plan       # Preview changes for dev
+./deploy.sh dev apply      # Deploy to dev
 ```
 
-### 4. Review Plan
-
+**Option B: Using Makefile**
 ```bash
-terraform plan -out=tfplan
+make env-init ENV=dev      # Initialize dev environment
+make env-plan ENV=dev      # Preview changes for dev
+make env-apply ENV=dev     # Deploy to dev
 ```
 
-Review the plan to ensure all resources will be created as expected.
-
-### 5. Apply Configuration
-
-```bash
-terraform apply tfplan
-```
-
-### 6. Retrieve Outputs
+### 4. Retrieve Outputs
 
 After deployment, access your application and database information:
 
 ```bash
+make output ENV=dev
 terraform output container_app_url
 terraform output postgres_server_fqdn
 ```
@@ -155,17 +283,52 @@ ContainerAppConsoleLogs_CL
 
 ## Updating the Application
 
+### Deploy New Version Across Environments
+
 To deploy a new version of your application:
 
 1. Build and push new Docker image to ACR
-2. Update `container_image` variable in `terraform.tfvars`
-3. Run:
+   ```bash
+   docker build -t myacr.azurecr.io/springboot-app:v1.1.0 .
+   docker push myacr.azurecr.io/springboot-app:v1.1.0
+   ```
+
+2. Update `container_image` in each environment tfvars file
+   ```bash
+   # Update dev
+   sed -i 's|container_image.*|container_image  = "myacr.azurecr.io/springboot-app:v1.1.0"|' environments/dev/terraform.dev.tfvars
+
+   # Repeat for uat and prod
+   ```
+
+3. Deploy to each environment
+   ```bash
+   make env-plan ENV=dev && make env-apply ENV=dev
+   make env-plan ENV=uat && make env-apply ENV=uat
+   make env-plan ENV=prod && make env-apply ENV=prod
+   ```
+
+Each environment will automatically pull the new image and restart without downtime due to Container Apps' rolling deployments.
+
+### Infrastructure Changes Across Environments
+
+When making infrastructure changes (e.g., database SKU, memory allocation):
+
+1. Update the respective environment tfvars file
+2. Plan the changes for review
+3. Apply to nonprod environments first (dev, uat)
+4. After validation, apply to production
 
 ```bash
-terraform apply
-```
+# Test infrastructure change in dev
+make env-plan ENV=dev
+# Review the plan
+make env-apply ENV=dev
 
-Container App will pull the new image and restart.
+# Once validated, promote to uat and prod
+make env-plan ENV=uat && make env-apply ENV=uat
+make env-plan ENV=prod && make env-apply ENV=prod
+```
 
 ## Cost Optimization
 

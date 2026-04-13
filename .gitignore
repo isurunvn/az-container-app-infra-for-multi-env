@@ -17,9 +17,14 @@ crash.*.log
 .DS_Store
 Thumbs.db
 
-# Local variables file (contains sensitive data)
+# Local variables files (contains sensitive data)
 terraform.tfvars
 !terraform.tfvars.example
+
+# Environment-specific files to ignore
+environments/*/.*
+environments/*/terraform.tfvars
+!environments/*/terraform.*.tfvars.example
 
 # Override files
 *.override.tf
@@ -29,6 +34,10 @@ override.tf.json
 # Backend override
 backend-override.tf
 
-# Output files
+# Output/Plan files
 *.out
 tfplan
+tfplan.*
+
+# Temporary deployment files
+*.tmp
